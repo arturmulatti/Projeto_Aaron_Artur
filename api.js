@@ -1,8 +1,5 @@
 const POKEAPI_BASE_URL = "https://pokeapi.co/api/v2/pokemon";
 
-/**
- * Mapeia o tipo elemental do Pokémon para um atributo inicial no jogo.
- */
 function resolveGameBonus(type) {
   const bonusByType = {
     fire: { code: "RANGE_UP", label: "+1 Alcance de Explosão" },
@@ -14,10 +11,6 @@ function resolveGameBonus(type) {
   return bonusByType[type] || { code: "BALANCED", label: "Status Equilibrado" };
 }
 
-/**
- * Busca um Pokémon na API pública e retorna apenas os dados
- * necessários para o jogo, totalmente isolado do DOM e do Canvas.
- */
 export async function fetchPokemonCharacter(nameOrId) {
   const query = String(nameOrId || "").trim().toLowerCase();
   if (!query) {
@@ -56,5 +49,23 @@ export async function fetchPokemonCharacter(nameOrId) {
     }
 
     throw error;
+  }
+}
+
+/**
+ * Busca 3 Pokémon diferentes do personagem escolhido pelo jogador
+ * para atuarem como oponentes na arena.
+ */
+export async function fetchRivalPokemons(excludeName = "") {
+  const pool = ["charmander", "squirtle", "bulbasaur", "gengar", "meowth", "jigglypuff", "eevee"];
+  const chosenNames = pool
+    .filter((name) => name !== String(excludeName).toLowerCase())
+    .slice(0, 3);
+
+  try {
+    const rivals = await Promise.all(chosenNames.map((name) => fetchPokemonCharacter(name)));
+    return rivals;
+  } catch {
+    return [];
   }
 }

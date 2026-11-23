@@ -1,12 +1,13 @@
-import { fetchPokemonCharacter } from "api.js";
+import { fetchPokemonCharacter } from "./api.js";
+import { startGame } from "./game.js";
 import {
   getAllRecords,
   createRecord,
   updateRecord,
   deleteRecord,
   clearAllRecords
-} from "storage.js";
-import { createFreshMap } from "map.js";
+} from "./storage.js";
+import { createFreshMap } from "./map.js";
 
 let selectedCharacter = null;
 
@@ -79,9 +80,7 @@ document.getElementById("btn-start-game").addEventListener("click", () => {
   document.getElementById("hud-bonus").textContent = selectedCharacter?.bonus.label || "Padrão";
 
   showScreen("game-screen");
-
-  // Ponto de integração com o motor do jogo (game.js):
-  console.log("Iniciar loop do Canvas com:", { playerName, selectedCharacter, currentMap });
+  startGame({ map: currentMap, character: selectedCharacter });
 });
 
 document.getElementById("btn-open-ranking").addEventListener("click", () => {

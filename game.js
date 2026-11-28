@@ -8,14 +8,16 @@ let activeKeyUpHandler = null;
 const POWERUP_BOMB = 4;
 const POWERUP_RANGE = 5;
 
-export function startGame({ map, character }) {
+export async function startGame({ map, character }) {
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
   const scoreEl = document.getElementById("hud-score");
 
   if (animationFrameId) cancelAnimationFrame(animationFrameId);
-  if (activeKeyDownHandler) window.removeEventListener("keydown", activeKeyDownHandler);
-  if (activeKeyUpHandler) window.removeEventListener("keyup", activeKeyUpHandler);
+  if (activeKeyDownHandler)
+    window.removeEventListener("keydown", activeKeyDownHandler);
+  if (activeKeyUpHandler)
+    window.removeEventListener("keyup", activeKeyUpHandler);
 
   let score = 0;
   let gameState = "PLAYING"; // "PLAYING" | "DYING" | "VICTORY" | "GAMEOVER"
@@ -51,26 +53,95 @@ export function startGame({ map, character }) {
     speed: bonusCode === "SPEED_UP" ? 3.8 : 3.0,
     maxBombs: bonusCode === "BOMB_UP" ? 2 : 1,
     bombRange: bonusCode === "RANGE_UP" ? 2 : 1,
-    passableBombs: new Set()
+    passableBombs: new Set(),
   };
 
   // 3 Oponentes Pokémon nos demais cantos da arena
   const enemies = [
-    { x: 13 * TILE_SIZE, y: 1 * TILE_SIZE, dir: "LEFT", speed: 1.8, color: "#ef4444", img: null, bombCooldown: 3500, activeBombs: 0, passableBombs: new Set() },
-    { x: 1 * TILE_SIZE, y: 11 * TILE_SIZE, dir: "RIGHT", speed: 1.8, color: "#3b82f6", img: null, bombCooldown: 4500, activeBombs: 0, passableBombs: new Set() },
-    { x: 13 * TILE_SIZE, y: 11 * TILE_SIZE, dir: "UP", speed: 1.8, color: "#22c55e", img: null, bombCooldown: 5500, activeBombs: 0, passableBombs: new Set() }
+    {
+      x: 13 * TILE_SIZE,
+      y: 1 * TILE_SIZE,
+      dir: "LEFT",
+      speed: 1.8,
+      color: "#ef4444",
+      img: null,
+      bombCooldown: 3500,
+      activeBombs: 0,
+      maxBombs: 1,
+      bombRange: 1,
+      passableBombs: new Set(),
+    },
+    {
+      x: 1 * TILE_SIZE,
+      y: 11 * TILE_SIZE,
+      dir: "RIGHT",
+      speed: 1.8,
+      color: "#3b82f6",
+      img: null,
+      bombCooldown: 4500,
+      activeBombs: 0,
+      maxBombs: 1,
+      bombRange: 1,
+      passableBombs: new Set(),
+    },
+    {
+      x: 13 * TILE_SIZE,
+      y: 11 * TILE_SIZE,
+      dir: "UP",
+      speed: 1.8,
+      color: "#22c55e",
+      img: null,
+      bombCooldown: 5500,
+      activeBombs: 0,
+      maxBombs: 1,
+      bombRange: 1,
+      passableBombs: new Set(),
+    },
   ];
 
   // Carrega os sprites dos 3 Pokémon rivais da PokéAPI em paralelo
-  fetchRivalPokemons(character?.name).then((rivals) => {
-    rivals.forEach((rival, idx) => {
-      if (enemies[idx] && rival.sprite) {
+  async function loadEnemySprites() {
+    const rivals = await fetchRivalPokemons(character?.name);
+
+    const promises = rivals.map((rival, idx) => {
+      return new Promise((resolve) => {
+        if (!enemies[idx] || !rival.sprite) {
+          resolve();
+          return;
+        }
+
         const img = new Image();
+
+        img.onload = () => {
+          enemies[idx].img = img;
+          resolve();
+        };
+
+        img.onerror = () => {
+          console.error(`Erro ao carregar imagem de ${rival.name}`);
+          resolve();
+        };
+
         img.src = rival.sprite;
-        enemies[idx].img = img;
-      }
+      });
     });
-  });
+
+    await Promise.all(promises);
+  }
+  function collectEnemyPowerUp(enemy) {
+    const eCol = Math.floor((enemy.x + TILE_SIZE / 2) / TILE_SIZE);
+    const eRow = Math.floor((enemy.y + TILE_SIZE / 2) / TILE_SIZE);
+
+    const tile = map[eRow]?.[eCol];
+
+    if (tile === POWERUP_BOMB) {
+      map[eRow][eCol] = TILE_TYPES.EMPTY;
+      enemy.maxBombs += 1;
+    } else if (tile === POWERUP_RANGE) {
+      map[eRow][eCol] = TILE_TYPES.EMPTY;
+      enemy.bombRange += 1;
+    }
+  }
 
   const bombs = [];
   const explosions = [];
@@ -80,7 +151,11 @@ export function startGame({ map, character }) {
   // --- CONTROLOS DE TECLADO ---
   activeKeyDownHandler = (e) => {
     const code = e.code;
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+    if (
+      ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(
+        code,
+      )
+    ) {
       e.preventDefault();
     }
     keys[code] = true;
@@ -142,7 +217,7 @@ export function startGame({ map, character }) {
       [Math.floor(top / TILE_SIZE), Math.floor(left / TILE_SIZE)],
       [Math.floor(top / TILE_SIZE), Math.floor(right / TILE_SIZE)],
       [Math.floor(bottom / TILE_SIZE), Math.floor(left / TILE_SIZE)],
-      [Math.floor(bottom / TILE_SIZE), Math.floor(right / TILE_SIZE)]
+      [Math.floor(bottom / TILE_SIZE), Math.floor(right / TILE_SIZE)],
     ];
 
     return corners.every(([r, c]) => !isCellBlocked(r, c, ignoreBombSet));
@@ -156,7 +231,7 @@ export function startGame({ map, character }) {
       [-1, 0],
       [1, 0],
       [0, -1],
-      [0, 1]
+      [0, 1],
     ];
 
     for (const b of allBombs) {
@@ -169,7 +244,11 @@ export function startGame({ map, character }) {
           const tile = map[r][c];
           if (tile === TILE_TYPES.WALL) break;
           danger.add(`${r},${c}`);
-          if (tile === TILE_TYPES.DESTRUCTIBLE || tile === TILE_TYPES.HIDDEN_POWERUP) break;
+          if (
+            tile === TILE_TYPES.DESTRUCTIBLE ||
+            tile === TILE_TYPES.HIDDEN_POWERUP
+          )
+            break;
         }
       }
     }
@@ -189,7 +268,7 @@ export function startGame({ map, character }) {
       { name: "UP", dr: -1, dc: 0 },
       { name: "DOWN", dr: 1, dc: 0 },
       { name: "LEFT", dr: 0, dc: -1 },
-      { name: "RIGHT", dr: 0, dc: 1 }
+      { name: "RIGHT", dr: 0, dc: 1 },
     ];
 
     const queue = [{ row: startRow, col: startCol, firstDir: null, dist: 0 }];
@@ -219,7 +298,7 @@ export function startGame({ map, character }) {
           row: nr,
           col: nc,
           firstDir: curr.firstDir || d.name,
-          dist: curr.dist + 1
+          dist: curr.dist + 1,
         });
       }
     }
@@ -245,7 +324,8 @@ export function startGame({ map, character }) {
         const targetY = centerRow * TILE_SIZE;
         const diffY = targetY - player.y;
         if (Math.abs(diffY) > 1 && Math.abs(diffY) <= 24) {
-          player.y += Math.sign(diffY) * Math.min(player.speed, Math.abs(diffY));
+          player.y +=
+            Math.sign(diffY) * Math.min(player.speed, Math.abs(diffY));
         }
       }
     }
@@ -258,7 +338,8 @@ export function startGame({ map, character }) {
         const targetX = centerCol * TILE_SIZE;
         const diffX = targetX - player.x;
         if (Math.abs(diffX) > 1 && Math.abs(diffX) <= 24) {
-          player.x += Math.sign(diffX) * Math.min(player.speed, Math.abs(diffX));
+          player.x +=
+            Math.sign(diffX) * Math.min(player.speed, Math.abs(diffX));
         }
       }
     }
@@ -292,7 +373,7 @@ export function startGame({ map, character }) {
       range,
       ownerType,
       ownerRef,
-      timer: 2800
+      timer: 2800,
     };
     bombs.push(bomb);
     ownerRef.passableBombs.add(id);
@@ -303,7 +384,9 @@ export function startGame({ map, character }) {
   }
 
   function placePlayerBomb() {
-    const playerBombsCount = bombs.filter((b) => b.ownerType === "PLAYER").length;
+    const playerBombsCount = bombs.filter(
+      (b) => b.ownerType === "PLAYER",
+    ).length;
     if (playerBombsCount >= player.maxBombs) return;
 
     const col = Math.floor((player.x + TILE_SIZE / 2) / TILE_SIZE);
@@ -314,7 +397,7 @@ export function startGame({ map, character }) {
       col,
       range: player.bombRange,
       ownerType: "PLAYER",
-      ownerRef: player
+      ownerRef: player,
     });
   }
 
@@ -332,7 +415,7 @@ export function startGame({ map, character }) {
       [-1, 0],
       [1, 0],
       [0, -1],
-      [0, 1]
+      [0, 1],
     ];
 
     for (const [dRow, dCol] of directions) {
@@ -366,7 +449,7 @@ export function startGame({ map, character }) {
 
     explosions.push({
       cells: affectedCells,
-      timer: 500
+      timer: 500,
     });
   }
 
@@ -415,7 +498,7 @@ export function startGame({ map, character }) {
       UP: [0, -1],
       DOWN: [0, 1],
       LEFT: [-1, 0],
-      RIGHT: [1, 0]
+      RIGHT: [1, 0],
     };
     const [vx, vy] = dirVectors[dir];
     const centerCol = Math.floor((entity.x + TILE_SIZE / 2) / TILE_SIZE);
@@ -452,7 +535,7 @@ export function startGame({ map, character }) {
       UP: [0, -1],
       DOWN: [0, 1],
       LEFT: [-1, 0],
-      RIGHT: [1, 0]
+      RIGHT: [1, 0],
     };
     const allDirs = ["UP", "DOWN", "LEFT", "RIGHT"];
 
@@ -462,6 +545,9 @@ export function startGame({ map, character }) {
     for (const enemy of enemies) {
       enemy.bombCooldown -= dt;
       syncPassableBombs(enemy, 6);
+
+      // Verifica se o NPC está sobre algum Power-up
+      collectEnemyPowerUp(enemy);
 
       const eCol = Math.floor((enemy.x + TILE_SIZE / 2) / TILE_SIZE);
       const eRow = Math.floor((enemy.y + TILE_SIZE / 2) / TILE_SIZE);
@@ -479,28 +565,39 @@ export function startGame({ map, character }) {
       }
 
       // 2. ATAQUE SEGURO: Só planta bomba se existir rota de fuga fora da cruz
-      if (enemy.bombCooldown <= 0 && enemy.activeBombs < 1) {
+      if (enemy.bombCooldown <= 0 && enemy.activeBombs < enemy.maxBombs) {
         const hasTargetNearby = allDirs.some((d) => {
           const [dx, dy] = dirVectors[d];
           const adjTile = map[eRow + dy]?.[eCol + dx];
           const isDestructible =
-            adjTile === TILE_TYPES.DESTRUCTIBLE || adjTile === TILE_TYPES.HIDDEN_POWERUP;
-          const isPlayerNear = Math.abs(eRow - pRow) + Math.abs(eCol - pCol) <= 2;
+            adjTile === TILE_TYPES.DESTRUCTIBLE ||
+            adjTile === TILE_TYPES.HIDDEN_POWERUP;
+          const isPlayerNear =
+            Math.abs(eRow - pRow) + Math.abs(eCol - pCol) <= 2;
           return isDestructible || isPlayerNear;
         });
 
         if (hasTargetNearby) {
-          const simulatedBomb = { row: eRow, col: eCol, range: 1 };
+          const simulatedBomb = {
+            row: eRow,
+            col: eCol,
+            range: enemy.bombRange,
+          };
           const futureDanger = getDangerCells(simulatedBomb);
-          const escapeDir = findSafeStep(eRow, eCol, futureDanger, simulatedBomb);
+          const escapeDir = findSafeStep(
+            eRow,
+            eCol,
+            futureDanger,
+            simulatedBomb,
+          );
 
           if (escapeDir) {
             const placed = spawnBomb({
               row: eRow,
               col: eCol,
-              range: 1,
+              range: enemy.bombRange,
               ownerType: "ENEMY",
-              ownerRef: enemy
+              ownerRef: enemy,
             });
             if (placed) {
               enemy.bombCooldown = 4500;
@@ -514,9 +611,15 @@ export function startGame({ map, character }) {
 
       // 3. PATRULHA SEGURA: Não entra em casas ameaçadas por bombas ativas
       const [vx, vy] = dirVectors[enemy.dir];
-      const nextStepCol = Math.floor((enemy.x + TILE_SIZE / 2 + vx * 26) / TILE_SIZE);
-      const nextStepRow = Math.floor((enemy.y + TILE_SIZE / 2 + vy * 26) / TILE_SIZE);
-      const nextCellIsDangerous = dangerSet.has(`${nextStepRow},${nextStepCol}`);
+      const nextStepCol = Math.floor(
+        (enemy.x + TILE_SIZE / 2 + vx * 26) / TILE_SIZE,
+      );
+      const nextStepRow = Math.floor(
+        (enemy.y + TILE_SIZE / 2 + vy * 26) / TILE_SIZE,
+      );
+      const nextCellIsDangerous = dangerSet.has(
+        `${nextStepRow},${nextStepCol}`,
+      );
 
       if (!nextCellIsDangerous && moveEntityAligned(enemy, enemy.dir, 6)) {
         // Continua na mesma direção
@@ -525,17 +628,16 @@ export function startGame({ map, character }) {
           const [tx, ty] = dirVectors[d];
           const tr = eRow + ty;
           const tc = eCol + tx;
-          return !dangerSet.has(`${tr},${tc}`) && !isCellBlocked(tr, tc, enemy.passableBombs);
+          return (
+            !dangerSet.has(`${tr},${tc}`) &&
+            !isCellBlocked(tr, tc, enemy.passableBombs)
+          );
         });
 
         if (safeFreeDirs.length > 0) {
-          enemy.dir = safeFreeDirs[Math.floor(Math.random() * safeFreeDirs.length)];
+          enemy.dir =
+            safeFreeDirs[Math.floor(Math.random() * safeFreeDirs.length)];
         }
-      }
-
-      const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
-      if (dist < TILE_SIZE * 0.65) {
-        triggerGameOver();
       }
     }
   }
@@ -599,7 +701,15 @@ export function startGame({ map, character }) {
     const depth = 8;
     ctx.fillStyle = "rgba(15, 23, 42, 0.24)";
     ctx.beginPath();
-    ctx.ellipse(x + TILE_SIZE / 2 + 2, y + TILE_SIZE - 3, 20, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      x + TILE_SIZE / 2 + 2,
+      y + TILE_SIZE - 3,
+      20,
+      7,
+      0,
+      0,
+      Math.PI * 2,
+    );
     ctx.fill();
 
     ctx.fillStyle = "#15803d";
@@ -672,7 +782,13 @@ export function startGame({ map, character }) {
     ctx.fill();
 
     if (img && img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, entity.x - 6, entity.y - 12, TILE_SIZE + 12, TILE_SIZE + 12);
+      ctx.drawImage(
+        img,
+        entity.x - 6,
+        entity.y - 12,
+        TILE_SIZE + 12,
+        TILE_SIZE + 12,
+      );
     } else {
       ctx.fillStyle = fallbackColor;
       ctx.beginPath();
@@ -693,13 +809,20 @@ export function startGame({ map, character }) {
         if (tile === TILE_TYPES.WALL) {
           renderQueue.push({
             sortY: (row + 1) * TILE_SIZE,
-            draw: () => draw25DWall(col * TILE_SIZE, row * TILE_SIZE)
+            draw: () => draw25DWall(col * TILE_SIZE, row * TILE_SIZE),
           });
-        } else if (tile === TILE_TYPES.DESTRUCTIBLE || tile === TILE_TYPES.HIDDEN_POWERUP) {
+        } else if (
+          tile === TILE_TYPES.DESTRUCTIBLE ||
+          tile === TILE_TYPES.HIDDEN_POWERUP
+        ) {
           renderQueue.push({
             sortY: (row + 1) * TILE_SIZE,
             draw: () =>
-              draw25DBush(col * TILE_SIZE, row * TILE_SIZE, tile === TILE_TYPES.HIDDEN_POWERUP)
+              draw25DBush(
+                col * TILE_SIZE,
+                row * TILE_SIZE,
+                tile === TILE_TYPES.HIDDEN_POWERUP,
+              ),
           });
         }
       }
@@ -708,20 +831,21 @@ export function startGame({ map, character }) {
     for (const bomb of bombs) {
       renderQueue.push({
         sortY: (bomb.row + 1) * TILE_SIZE - 2,
-        draw: () => draw25DPokeballBomb(bomb)
+        draw: () => draw25DPokeballBomb(bomb),
       });
     }
 
     for (const enemy of enemies) {
       renderQueue.push({
         sortY: enemy.y + TILE_SIZE,
-        draw: () => drawPokemonSprite(enemy, enemy.img, enemy.color)
+        draw: () => drawPokemonSprite(enemy, enemy.img, enemy.color),
       });
     }
 
     renderQueue.push({
       sortY: player.y + TILE_SIZE,
-      draw: () => drawPokemonSprite(player, spriteFailed ? null : playerImg, "#ef4444")
+      draw: () =>
+        drawPokemonSprite(player, spriteFailed ? null : playerImg, "#ef4444"),
     });
 
     renderQueue.sort((a, b) => a.sortY - b.sortY);
@@ -753,7 +877,7 @@ export function startGame({ map, character }) {
     ctx.fillText(
       gameState === "VICTORY" ? "VITÓRIA!" : "FIM DE JOGO!",
       canvas.width / 2,
-      canvas.height / 2 - 20
+      canvas.height / 2 - 20,
     );
 
     ctx.fillStyle = "#f1f5f9";
@@ -761,7 +885,7 @@ export function startGame({ map, character }) {
     ctx.fillText(
       `Pontuação final: ${score} — Clica em "Sair / Salvar" para registar no Ranking`,
       canvas.width / 2,
-      canvas.height / 2 + 24
+      canvas.height / 2 + 24,
     );
   }
 
@@ -792,5 +916,7 @@ export function startGame({ map, character }) {
     animationFrameId = requestAnimationFrame(gameLoop);
   }
 
-  animationFrameId = requestAnimationFrame(gameLoop);
+  await loadEnemySprites();
+
+  requestAnimationFrame(gameLoop);
 }
